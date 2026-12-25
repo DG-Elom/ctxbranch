@@ -140,3 +140,15 @@ class TestMergeCommand:
         assert result.exit_code == 0, result.output
         assert "<ctxbranch:merge" in result.output
         assert "Summary text here" in result.output
+
+    def test_merge_prints_the_summary_verbatim(self, project_root: Path, mocker):
+        _seed_branch(project_root)
+        summary = "Fix `items[i]` in [/api/users] : " + "a long sentence " * 10 + "end."
+        mocker.patch(
+            "ctxbranch.cli.headless_call",
+            return_value=HeadlessResult(parsed={"summary": summary}, raw_text=None),
+        )
+
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), "merge"])
+        assert result.exit_code == 0, result.output
+        assert summary in result.output
