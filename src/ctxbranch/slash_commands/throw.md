@@ -1,6 +1,7 @@
 ---
 description: Discard a branch — mark it thrown and switch back to its parent.
 argument-hint: <branch-name> [--archive]
+allowed-tools: Bash(ctxbranch *)
 ---
 
 # /throw
@@ -18,4 +19,4 @@ flagged as thrown and the current branch switches back to its parent.
 
 ## Under the hood
 
-!`ctxbranch throw $1 ${2}`
+!`ctxbranch throw $ARGUMENTS`

@@ -1,5 +1,6 @@
 ---
 description: Render the branch tree for this project.
+allowed-tools: Bash(ctxbranch *)
 ---
 
 # /tree
