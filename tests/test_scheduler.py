@@ -49,6 +49,9 @@ class TestScheduleAt:
         call = run.call_args
         assert "bash /tmp/x.sh >> /tmp/x.log 2>&1" in call.kwargs["input"]
 
+        schedule_at("/my app/x.sh", "22:59", log_path="/my app/x.log")
+        assert run.call_args.kwargs["input"] == "bash '/my app/x.sh' >> '/my app/x.log' 2>&1"
+
     def test_raises_when_at_missing(self, mocker):
         mocker.patch("ctxbranch.core.scheduler.is_at_available", return_value=False)
         with pytest.raises(AtNotAvailableError):
