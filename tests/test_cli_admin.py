@@ -98,6 +98,19 @@ class TestDoctorCommand:
         assert result.exit_code != 0
         assert "at" in result.output.lower()
 
+    def test_doctor_flags_unreadable_state(self, project_root: Path, mocker):
+        mocker.patch("ctxbranch.cli.claude_version", return_value="2.1")
+        mocker.patch("ctxbranch.cli.is_at_available", return_value=True)
+        state_dir = project_root / "ctxbranch"
+        state_dir.mkdir()
+        (state_dir / "state.json").write_text('{"version": 1, "branches": {"ma')
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--project-root", str(project_root), "doctor"])
+        assert result.exit_code != 0
+        assert "unreadable" in result.output
+        assert "state.json.bak-" in result.output
+
 
 class TestInstallCommand:
     def test_install_copies_slash_commands_to_target(

@@ -54,6 +54,18 @@ def _intent_choices() -> list[str]:
     return [i.value for i in Intent]
 
 
+def _load_state(sm: StateManager) -> State:
+    """Load the tree, and say so when an unreadable state file had to be moved aside."""
+    state = sm.load()
+    if sm.corrupt_backup:
+        click.echo(
+            f"Warning: state.json was unreadable, starting from an empty tree. "
+            f"The old file is kept as {sm.corrupt_backup}",
+            err=True,
+        )
+    return state
+
+
 @click.group()
 @click.version_option(__version__, prog_name="ctxbranch")
 @click.option(
@@ -80,7 +92,7 @@ def init(ctx: click.Context, session_id: str | None) -> None:
     """Initialize this project with a `main` branch."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
 
     sid = session_id or os.environ.get("CLAUDE_SESSION_ID")
     if not sid:
@@ -128,7 +140,7 @@ def fork(
     """Fork the current (or given) branch into a new one with a declared intent."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
 
     if not state.branches:
         raise click.ClickException(
@@ -192,7 +204,7 @@ def merge(
     """Merge a branch back into its parent via an intent-driven summary."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
 
     branch = _resolve_branch_for_merge(state, branch_name)
     parent_name = into or branch.parent
@@ -250,7 +262,7 @@ def throw(ctx: click.Context, branch_name: str, archive: bool) -> None:
     """Discard a branch (mark it thrown)."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
     if branch_name not in state.branches:
         raise click.ClickException(f"Unknown branch {branch_name!r}.")
 
@@ -296,7 +308,7 @@ def clean(
 
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
 
     victims = _select_clean_victims(state, clean_thrown, older_than_days)
 
@@ -327,7 +339,7 @@ def resume(ctx: click.Context, branch_name: str) -> None:
     """Emit the `claude --resume` command for a branch and set it as current."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
     if branch_name not in state.branches:
         raise click.ClickException(f"Unknown branch {branch_name!r}.")
 
@@ -374,7 +386,7 @@ def pause(
     """Checkpoint a branch and schedule a `claude --resume` at the given time."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
     name = branch_name or state.current_branch
     if name not in state.branches:
         raise click.ClickException(f"Unknown branch {name!r}.")
@@ -477,10 +489,13 @@ def doctor(ctx: click.Context) -> None:
 
     sm = StateManager(project_root)
     try:
-        state = sm.load()
-        CONSOLE.print(
-            f"[green]✓[/green] state : {len(state.branches)} branch(es), current=[bold]{state.current_branch}[/bold]"
-        )
+        state = _load_state(sm)
+        if sm.corrupt_backup:
+            issues.append("state.json was unreadable")
+        else:
+            CONSOLE.print(
+                f"[green]✓[/green] state : {len(state.branches)} branch(es), current=[bold]{state.current_branch}[/bold]"
+            )
     except Exception as exc:  # pragma: no cover - defensive
         issues.append(f"state load failed : {exc}")
         CONSOLE.print(f"[red]✗[/red] state load failed : {exc}")
@@ -532,7 +547,7 @@ def tree(ctx: click.Context) -> None:
     """Render the branch tree for this project."""
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
-    state = sm.load()
+    state = _load_state(sm)
 
     if not state.branches:
         CONSOLE.print("[dim]No branches yet — this project has an empty tree.[/dim]")

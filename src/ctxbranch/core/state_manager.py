@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -61,6 +62,8 @@ class StateManager:
         self.state_dir = self.project_root / STATE_DIR
         self.state_file = self.state_dir / STATE_FILE
         self._state: State | None = None
+        #: Where `load` moved a state file it could not read, if that happened.
+        self.corrupt_backup: Path | None = None
 
     def load(self) -> State:
         """Load state from disk ; return empty state if missing or corrupt."""
@@ -68,23 +71,29 @@ class StateManager:
             self._state = State()
             return self._state
 
-        raw = self.state_file.read_text()
         try:
-            data = json.loads(raw)
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
             self._state = State.model_validate(data)
-        except (json.JSONDecodeError, ValueError):
-            self._backup_corrupt()
+        except ValueError:  # bad encoding, bad JSON or unexpected fields
+            self._set_aside_corrupt()
             self._state = State()
         return self._state
 
     def save(self, state: State | None = None) -> None:
-        """Write the in-memory state to disk."""
+        """Write the in-memory state to disk, atomically : a failed write keeps the old file."""
         if state is not None:
             self._state = state
         if self._state is None:
             raise RuntimeError("No state loaded — call load() first")
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(self._state.model_dump_json(indent=2, exclude_none=False))
+        tmp = self.state_dir / f"{STATE_FILE}.{os.getpid()}.tmp"
+        try:
+            tmp.write_text(
+                self._state.model_dump_json(indent=2, exclude_none=False), encoding="utf-8"
+            )
+            os.replace(tmp, self.state_file)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def add_branch(
         self,
@@ -180,11 +189,9 @@ class StateManager:
             raise ValueError(f"unknown branch {name!r}")
         return state.branches[name]
 
-    def _backup_corrupt(self) -> None:
-        ts = int(time.time())
-        backup = self.state_dir / f"state.json.bak-{ts}"
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        backup.write_bytes(self.state_file.read_bytes())
+    def _set_aside_corrupt(self) -> None:
+        self.corrupt_backup = self.state_dir / f"{STATE_FILE}.bak-{int(time.time())}"
+        os.replace(self.state_file, self.corrupt_backup)
 
 
 def _utc_now_iso() -> str:
