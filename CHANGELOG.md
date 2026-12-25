@@ -5,6 +5,19 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com) ; project uses
 
 ## [Unreleased]
 
+### Fixed
+- Python 3.10 : every command failed on import
+- `state.json` is written atomically ; an unreadable file is moved aside with a warning
+- `fork` / `resume` print a command that can be pasted as is, whatever the terminal width
+- `merge` prints the summary verbatim (brackets were read as markup)
+- `pause` : the checkpoint now reaches the resumed session, the script is quoted and private, and lives in `ctxbranch/pauses/`
+- Slash-commands run in current Claude Code versions — refresh them with `ctxbranch install --force`
+- Claude, scheduler and duplicate-name errors are reported without a traceback
+
+### Added
+- `ctxbranch fork -` builds the branch name from the intent and the time
+- `ctxbranch init` detects the session when run from Claude Code (`! ctxbranch init`)
+
 ## [0.1.0] — 2026-04-21
 
 ### Added
