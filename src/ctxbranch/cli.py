@@ -16,6 +16,7 @@ from rich.tree import Tree
 
 from ctxbranch import __version__
 from ctxbranch.core.claude_invoker import (
+    CLAUDE_BIN,
     ClaudeInvokerError,
     ClaudeNotFoundError,
     HeadlessResult,
@@ -27,7 +28,7 @@ from ctxbranch.core.claude_invoker import (
     version as claude_version,
 )
 from ctxbranch.core.scheduler import (
-    AtNotAvailableError,
+    SchedulerError,
     is_at_available,
     schedule_at,
 )
@@ -419,10 +420,10 @@ def pause(
 
     try:
         job_id = schedule_at(str(script_path), until, log_path=str(log_path))
-    except AtNotAvailableError as exc:
+    except SchedulerError as exc:
         raise click.ClickException(
-            f"Cannot schedule resume : {exc}. Checkpoint saved at "
-            f"{artifact.relative_to(project_root)} — you can resume manually."
+            f"Cannot schedule resume : {exc}\nThe checkpoint is saved, resume by hand with :\n"
+            f"  bash {shlex.quote(str(script_path))}"
         ) from exc
 
     # Persist the at_job_id by re-writing the artifact (can't mutate Path in place).
@@ -438,7 +439,7 @@ def pause(
     CONSOLE.print(f"  log: {log_path}")
     CONSOLE.print(
         f"[dim]Cancel with : [cyan]atrm {job_id}[/cyan] ; attempts left : "
-        f"{MAX_RESUMES - branch.resume_count - 1}[/dim]"
+        f"{MAX_RESUMES - branch.resume_count}[/dim]"
     )
 
 
@@ -580,22 +581,21 @@ def _write_pause_artifacts(
     )
 
     checkpoint_md = strategy.render(branch=branch, payload=payload, raw_text=raw_text)
-    script_path = Path(f"/tmp/ctxbranch-resume-{pause_id}.sh")
-    log_path = Path(f"/tmp/ctxbranch-resume-{pause_id}.log")
+    # Next to the checkpoint rather than in /tmp, which other users can read and a reboot may empty.
+    script_path = pauses_dir.resolve() / f"{pause_id}.sh"
+    log_path = script_path.with_suffix(".log")
 
-    # Escape single quotes in the checkpoint for safe embedding in the heredoc.
-    checkpoint_escaped = checkpoint_md.replace("'", "'\\''")
-
-    script = f"""#!/bin/bash
-set -e
-cd '{project_root}'
-claude --resume {branch.session_id} \\
-  --permission-mode auto \\
-  --append-system-prompt '{checkpoint_escaped}' \\
-  -p 'Resume the work captured in the checkpoint above. Continue autonomously.'
-"""
-    script_path.write_text(script)
-    script_path.chmod(0o755)
+    # In the prompt : claude reuses the recorded system prompt on resume and ignores a new one.
+    prompt = (
+        f"{checkpoint_md}\n\nResume the work captured in this checkpoint. Continue autonomously."
+    )
+    resume = [CLAUDE_BIN, "--resume", branch.session_id, "--permission-mode", "auto", "-p", prompt]
+    script_path.write_text(
+        "#!/bin/bash\nset -e\n"
+        f"cd {shlex.quote(str(project_root.resolve()))}\n"
+        f"{shlex.join(resume)} < /dev/null\n"
+    )
+    script_path.chmod(0o700)
     return artifact, script_path, log_path
 
 

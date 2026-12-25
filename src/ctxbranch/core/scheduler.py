@@ -7,6 +7,7 @@ wall-clock time and never again.
 from __future__ import annotations
 
 import re
+import shlex
 import shutil
 import subprocess
 
@@ -47,7 +48,9 @@ def schedule_at(
             "`at` is not installed — `sudo apt install at` (Debian) or equivalent."
         )
 
-    command = f"bash {script_path} >> {log_path} 2>&1" if log_path else f"bash {script_path}"
+    command = shlex.join(["bash", script_path])
+    if log_path:
+        command += f" >> {shlex.quote(log_path)} 2>&1"
 
     try:
         completed = subprocess.run(
