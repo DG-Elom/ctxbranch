@@ -8,7 +8,11 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from ctxbranch.cli import main
-from ctxbranch.core.claude_invoker import HeadlessResult
+from ctxbranch.core.claude_invoker import (
+    ClaudeInvokerError,
+    HeadlessResult,
+    SessionNotFoundError,
+)
 from ctxbranch.core.state_manager import BranchStatus, Intent, StateManager
 
 
@@ -152,3 +156,25 @@ class TestMergeCommand:
         result = CliRunner().invoke(main, ["--project-root", str(project_root), "merge"])
         assert result.exit_code == 0, result.output
         assert summary in result.output
+
+    def test_merge_of_a_branch_never_opened_says_how_to_open_it(self, project_root: Path, mocker):
+        _seed_branch(project_root)
+        call = mocker.patch("ctxbranch.cli.headless_call", side_effect=SessionNotFoundError("none"))
+
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), "merge"])
+        assert result.exit_code == 1
+        assert (
+            "claude --resume sess-main --fork-session --session-id sess-d-1 -n d-1" in result.output
+        )
+        assert call.call_count == 1  # no point in retrying as text
+        assert StateManager(project_root).load().branches["d-1"].status == BranchStatus.ACTIVE
+
+    def test_merge_reports_claude_errors_without_a_traceback(self, project_root: Path, mocker):
+        _seed_branch(project_root)
+        mocker.patch(
+            "ctxbranch.cli.headless_call", side_effect=ClaudeInvokerError("limit reached [/x]")
+        )
+
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), "merge"])
+        assert result.exit_code == 1
+        assert "Error: Could not summarize branch 'd-1' : limit reached [/x]" in result.output

@@ -18,6 +18,8 @@ from ctxbranch import __version__
 from ctxbranch.core.claude_invoker import (
     ClaudeInvokerError,
     ClaudeNotFoundError,
+    HeadlessResult,
+    SessionNotFoundError,
     build_fork_command,
     headless_call,
 )
@@ -36,7 +38,7 @@ from ctxbranch.core.state_manager import (
     State,
     StateManager,
 )
-from ctxbranch.strategies import get_strategy
+from ctxbranch.strategies import Strategy, get_strategy
 from ctxbranch.strategies.checkpoint import CheckpointStrategy
 
 # soft_wrap : paths and commands are meant to be copied, never break them at the terminal width.
@@ -147,13 +149,14 @@ def fork(
 
     if not state.branches:
         raise click.ClickException(
-            "No branches yet. Initialize with `ctxbranch init` first (coming soon) "
-            "or add the first branch representing your current session."
+            "No branches yet. Run `ctxbranch init` first to track your current session."
         )
 
     parent_name = parent or state.current_branch
     if parent_name not in state.branches:
         raise click.ClickException(f"Unknown parent branch : {parent_name!r}.")
+    if name in state.branches:
+        raise click.ClickException(f"Branch {name!r} already exists.")
 
     parent_branch = state.branches[parent_name]
     new_session = session_id or str(uuid.uuid4())
@@ -225,11 +228,7 @@ def merge(
         )
 
     strategy = get_strategy(branch.intent)
-    prompt = strategy.prompt(branch)
-
-    payload, raw_text, fallback = _execute_merge_call(
-        branch=branch, prompt=prompt, schema=strategy.schema, timeout=timeout
-    )
+    payload, raw_text, fallback = _summarize_branch(state, branch, strategy, timeout)
 
     merge_id = f"merge-{uuid.uuid4().hex[:10]}"
     artifact = _write_merge_artifact(
@@ -403,32 +402,9 @@ def pause(
         )
 
     strategy = CheckpointStrategy()
-    prompt = strategy.prompt(branch)
 
     CONSOLE.print(f"[dim]Producing checkpoint for {name!r}…[/dim]")
-    try:
-        result = headless_call(
-            session_id=branch.session_id,
-            prompt=prompt,
-            system_prompt=None,
-            json_schema=strategy.schema,
-            timeout=timeout,
-        )
-        payload = result.parsed
-        raw_text = None
-    except ClaudeInvokerError as exc:
-        CONSOLE.print(
-            f"[yellow]⚠[/yellow] Schema checkpoint failed ({exc}) — falling back to text."
-        )
-        result = headless_call(
-            session_id=branch.session_id,
-            prompt=prompt,
-            system_prompt=None,
-            json_schema=None,
-            timeout=timeout,
-        )
-        payload = None
-        raw_text = result.raw_text
+    payload, raw_text, _ = _summarize_branch(state, branch, strategy, timeout)
 
     pause_id = f"pause-{uuid.uuid4().hex[:10]}"
     artifact, script_path, log_path = _write_pause_artifacts(
@@ -659,37 +635,50 @@ def _resolve_branch_for_merge(state: State, branch_name: str | None) -> Branch:
     return state.branches[name]
 
 
-def _execute_merge_call(
+def _summarize_branch(
+    state: State,
     branch: Branch,
-    prompt: str,
-    schema: dict | None,
+    strategy: Strategy,
     timeout: int,
 ) -> tuple[dict | None, str | None, str | None]:
-    """Try structured schema call first, fall back to text on failure.
+    """Ask the branch's session for its summary : with a schema first, as plain text otherwise.
 
     Returns (payload, raw_text, fallback_mode).
     """
-    if schema is not None:
-        try:
-            result = headless_call(
-                session_id=branch.session_id,
-                prompt=prompt,
-                system_prompt=None,
-                json_schema=schema,
-                timeout=timeout,
-            )
-            return result.parsed, None, None
-        except ClaudeInvokerError as exc:
-            CONSOLE.print(f"[yellow]⚠[/yellow] Schema mode failed ({exc}) — retrying in text mode.")
 
-    result = headless_call(
-        session_id=branch.session_id,
-        prompt=prompt,
-        system_prompt=None,
-        json_schema=None,
-        timeout=timeout,
-    )
-    return None, result.raw_text, "text"
+    def call(schema: dict | None) -> HeadlessResult:
+        return headless_call(
+            session_id=branch.session_id,
+            prompt=strategy.prompt(branch),
+            system_prompt=None,
+            json_schema=schema,
+            timeout=timeout,
+        )
+
+    try:
+        if strategy.schema is not None:
+            try:
+                return call(strategy.schema).parsed, None, None
+            except (ClaudeNotFoundError, SessionNotFoundError):
+                raise
+            except ClaudeInvokerError as exc:
+                CONSOLE.print(
+                    f"[yellow]⚠[/yellow] Schema mode failed ({escape(str(exc))}) — "
+                    "retrying in text mode."
+                )
+        return None, call(None).raw_text, "text"
+    except SessionNotFoundError as exc:
+        hint = ""
+        if branch.parent in state.branches:
+            cmd = build_fork_command(
+                state.branches[branch.parent].session_id, branch.session_id, branch.name
+            )
+            hint = f" If it was never opened, start it with :\n  {shlex.join(cmd)}"
+        raise click.ClickException(
+            f"Claude Code has no conversation for branch {branch.name!r}.{hint}"
+        ) from exc
+    except ClaudeInvokerError as exc:
+        raise click.ClickException(f"Could not summarize branch {branch.name!r} : {exc}") from exc
 
 
 def _write_merge_artifact(
