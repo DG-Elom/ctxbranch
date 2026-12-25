@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
-from ctxbranch.cli import main
+from ctxbranch.cli import BUNDLED_SLASH_COMMANDS_DIR, main
 from ctxbranch.core.state_manager import StateManager
 
 
@@ -38,8 +40,17 @@ class TestInitCommand:
         state = StateManager(project_root).load()
         assert state.branches["main"].session_id == "env-sess-uuid"
 
+    def test_init_uses_the_variable_set_by_claude_code(self, project_root: Path, monkeypatch):
+        monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "running-sess-uuid")
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), "init"])
+        assert result.exit_code == 0, result.output
+        state = StateManager(project_root).load()
+        assert state.branches["main"].session_id == "running-sess-uuid"
+
     def test_init_fails_when_no_session_source(self, project_root: Path, monkeypatch):
         monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
         runner = CliRunner()
         result = runner.invoke(main, ["--project-root", str(project_root), "init"])
         assert result.exit_code != 0
@@ -135,3 +146,15 @@ class TestInstallCommand:
         runner.invoke(main, ["--project-root", str(project_root), "install"])
         r2 = runner.invoke(main, ["--project-root", str(project_root), "install"])
         assert r2.exit_code == 0
+
+    @pytest.mark.parametrize(
+        "command", sorted(BUNDLED_SLASH_COMMANDS_DIR.glob("*.md")), ids=lambda p: p.stem
+    )
+    def test_slash_commands_are_runnable_by_claude_code(self, command: Path):
+        """Claude Code refuses `!` commands that are not allowed or that hold shell variables,
+        and its positional arguments moved from $1 to $0 : only $ARGUMENTS is stable."""
+        _, front_matter, body = command.read_text().split("---\n", 2)
+        assert "allowed-tools: Bash(ctxbranch *)" in front_matter
+        (shell,) = re.findall(r"^!`(.+)`$", body, re.MULTILINE)
+        assert shell.startswith(f"ctxbranch {command.stem}")
+        assert "$" not in shell.replace("$ARGUMENTS", "")

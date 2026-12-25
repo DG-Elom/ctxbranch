@@ -1,6 +1,7 @@
 ---
 description: Merge the current branch back into its parent with an intent-driven summary.
 argument-hint: [branch-name]
+allowed-tools: Bash(ctxbranch *)
 ---
 
 # /merge
@@ -28,4 +29,4 @@ prompt and JSON schema ; persists the payload to `ctxbranch/merges/<merge-id>.js
 marks the branch `merged` in state.json and flips the current branch back to the
 parent.
 
-!`ctxbranch merge $1`
+!`ctxbranch merge $ARGUMENTS`

@@ -1,6 +1,7 @@
 ---
 description: Fork the current conversation into a new branch with a declared intent.
 argument-hint: <intent> "<description>"
+allowed-tools: Bash(ctxbranch *)
 ---
 
 # /fork
@@ -29,15 +30,7 @@ branch. Use `/tree` to see where you are.
 
 ## Under the hood
 
-This command shells out to :
-```
-ctxbranch fork <auto-name> $1 "$2"
-```
+The branch name `-` lets ctxbranch build one from the intent and a timestamp.
+Intents : digression, hypothesis, ab, checkpoint. Keep the quotes around the description.
 
-Arguments :
-- `$1` = intent (digression | hypothesis | ab | checkpoint)
-- `$2` = description (quoted)
-
-The branch name is auto-generated from the intent + timestamp.
-
-!`ctxbranch fork "${1:-digression}-$(date +%s)" "$1" "$2"`
+!`ctxbranch fork - $ARGUMENTS`

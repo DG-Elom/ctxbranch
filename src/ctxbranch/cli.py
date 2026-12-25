@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -91,7 +92,7 @@ def main(ctx: click.Context, project_root: Path | None) -> None:
 @click.option(
     "--session-id",
     default=None,
-    help="Session UUID for the initial `main` branch. Falls back to $CLAUDE_SESSION_ID.",
+    help="Session UUID for the initial `main` branch (default : the Claude Code session running this command).",
 )
 @click.pass_context
 def init(ctx: click.Context, session_id: str | None) -> None:
@@ -100,10 +101,15 @@ def init(ctx: click.Context, session_id: str | None) -> None:
     sm = StateManager(project_root)
     state = _load_state(sm)
 
-    sid = session_id or os.environ.get("CLAUDE_SESSION_ID")
+    # CLAUDE_CODE_SESSION_ID is what Claude Code sets for the commands it runs.
+    sid = (
+        session_id
+        or os.environ.get("CLAUDE_SESSION_ID")
+        or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    )
     if not sid:
         raise click.ClickException(
-            "No session id — pass --session-id <uuid> or set $CLAUDE_SESSION_ID."
+            "No session id — type `! ctxbranch init` inside Claude Code, or pass --session-id <uuid>."
         )
 
     if "main" in state.branches:
@@ -143,7 +149,10 @@ def fork(
     parent: str | None,
     session_id: str | None,
 ) -> None:
-    """Fork the current (or given) branch into a new one with a declared intent."""
+    """Fork the current (or given) branch into a new one with a declared intent.
+
+    Pass `-` as NAME to get one built from the intent and the time.
+    """
     project_root: Path = ctx.obj["project_root"]
     sm = StateManager(project_root)
     state = _load_state(sm)
@@ -152,6 +161,9 @@ def fork(
         raise click.ClickException(
             "No branches yet. Run `ctxbranch init` first to track your current session."
         )
+
+    if name == "-":
+        name = f"{intent.lower()}-{int(time.time())}"
 
     parent_name = parent or state.current_branch
     if parent_name not in state.branches:
@@ -590,12 +602,12 @@ def _write_pause_artifacts(
         f"{checkpoint_md}\n\nResume the work captured in this checkpoint. Continue autonomously."
     )
     resume = [CLAUDE_BIN, "--resume", branch.session_id, "--permission-mode", "auto", "-p", prompt]
+    script_path.touch(mode=0o700)
     script_path.write_text(
         "#!/bin/bash\nset -e\n"
         f"cd {shlex.quote(str(project_root.resolve()))}\n"
         f"{shlex.join(resume)} < /dev/null\n"
     )
-    script_path.chmod(0o700)
     return artifact, script_path, log_path
 
 
