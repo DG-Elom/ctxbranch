@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import resource
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,40 @@ class TestStateManagerLoad:
         # Backup file was created
         backups = list(ctxbranch_dir.glob("state.json.bak-*"))
         assert len(backups) == 1
+        assert backups[0].read_text() == "{ not json"
+        assert sm.corrupt_backup == backups[0]
+
+    def test_load_undecodable_file_backs_up_and_returns_empty(
+        self, project_root: Path, ctxbranch_dir: Path
+    ):
+        ctxbranch_dir.mkdir()
+        (ctxbranch_dir / "state.json").write_bytes(b"\xff\xfe\x00")
+
+        sm = StateManager(project_root)
+
+        assert sm.load().branches == {}
+        assert sm.corrupt_backup is not None
+
+
+class TestStateManagerSave:
+    def test_interrupted_write_keeps_the_previous_tree(
+        self, project_root: Path, ctxbranch_dir: Path
+    ):
+        sm = StateManager(project_root)
+        sm.load()
+        sm.add_branch("main", "s-main", None, None, None)
+
+        # Same effect as a full disk : the write fails halfway through.
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))
+        try:
+            with pytest.raises(OSError):
+                sm.add_branch("d-1", "s-d-1", "main", Intent.DIGRESSION, "x")
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+        assert list(StateManager(project_root).load().branches) == ["main"]
+        assert [p.name for p in ctxbranch_dir.iterdir()] == ["state.json"]
 
 
 class TestStateManagerAddBranch:
