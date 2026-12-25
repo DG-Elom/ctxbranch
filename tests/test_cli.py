@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -62,6 +63,22 @@ class TestForkCommand:
         assert "claude --resume sess-main-0001" in result.output
         assert "--fork-session" in result.output
         assert "--session-id" in result.output
+
+    def test_fork_command_can_be_pasted_as_is(self, project_root: Path):
+        sm = StateManager(project_root)
+        sm.load()
+        sm.add_branch("main", "0" * 36, None, None, None)
+
+        fork = ["fork", "try [x] now", "ab", "d", "--session-id", "1" * 36]
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), *fork])
+        assert result.exit_code == 0, result.output
+
+        # A single line, whatever the terminal width, that a shell reads back unchanged.
+        command = next(x for x in result.output.splitlines() if "claude --resume" in x)
+        assert shlex.split(command) == [
+            *("claude", "--resume", "0" * 36, "--fork-session"),
+            *("--session-id", "1" * 36, "-n", "try [x] now"),
+        ]
 
     def test_fork_without_prior_main_fails(self, project_root: Path):
         runner = CliRunner()

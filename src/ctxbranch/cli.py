@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import uuid
 from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.tree import Tree
 
 from ctxbranch import __version__
@@ -37,7 +39,8 @@ from ctxbranch.core.state_manager import (
 from ctxbranch.strategies import get_strategy
 from ctxbranch.strategies.checkpoint import CheckpointStrategy
 
-CONSOLE = Console()
+# soft_wrap : paths and commands are meant to be copied, never break them at the terminal width.
+CONSOLE = Console(soft_wrap=True)
 MERGES_DIR = "merges"
 PAUSES_DIR = "pauses"
 MAX_RESUMES = 3
@@ -178,7 +181,7 @@ def fork(
     CONSOLE.print(f"  session: {new_session}")
     CONSOLE.print()
     CONSOLE.print("[dim]To start working in this branch, run :[/dim]")
-    CONSOLE.print(f"  [cyan]{' '.join(cmd)}[/cyan]")
+    CONSOLE.print(f"  [cyan]{escape(shlex.join(cmd))}[/cyan]")
 
 
 @main.command()
@@ -247,7 +250,8 @@ def merge(
     )
     CONSOLE.print(f"  artifact: {artifact.relative_to(project_root)}")
     CONSOLE.print()
-    CONSOLE.print(strategy.render(branch=branch, payload=payload, raw_text=raw_text))
+    # Not through rich : it would read `items[i]` in the summary as markup and drop or reject it.
+    click.echo(strategy.render(branch=branch, payload=payload, raw_text=raw_text))
 
 
 @main.command()
@@ -354,7 +358,7 @@ def resume(ctx: click.Context, branch_name: str) -> None:
     cmd = ["claude", "--resume", branch.session_id]
     CONSOLE.print(f"[green]✓[/green] Current branch set to [bold]{branch_name}[/bold].")
     CONSOLE.print("[dim]To resume interactively :[/dim]")
-    CONSOLE.print(f"  [cyan]{' '.join(cmd)}[/cyan]")
+    CONSOLE.print(f"  [cyan]{escape(shlex.join(cmd))}[/cyan]")
 
 
 @main.command()
@@ -558,7 +562,7 @@ def tree(ctx: click.Context) -> None:
         roots = list(state.branches.values())
 
     rich_tree = Tree(
-        f"[bold]{project_root.name or project_root}[/bold]",
+        f"[bold]{escape(project_root.name or str(project_root))}[/bold]",
         guide_style="dim",
     )
     for root in roots:
@@ -719,7 +723,7 @@ def _write_merge_artifact(
 
 def _attach(parent_node: Tree, branch_name: str, state: State, current: str) -> None:
     branch = state.branches[branch_name]
-    label_parts = [f"[bold]{branch.name}[/bold]"]
+    label_parts = [f"[bold]{escape(branch.name)}[/bold]"]
     if branch_name == current:
         label_parts.append("[yellow]● current[/yellow]")
     if branch.intent:
