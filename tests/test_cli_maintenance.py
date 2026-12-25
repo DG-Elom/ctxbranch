@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -73,7 +73,7 @@ class TestCleanCommand:
         # Override merged_at to be 40 days ago
         state = sm.load()
         state.branches["old"].merged_at = (
-            (datetime.now(UTC) - timedelta(days=40))
+            (datetime.now(timezone.utc) - timedelta(days=40))
             .isoformat(timespec="seconds")
             .replace("+00:00", "Z")
         )

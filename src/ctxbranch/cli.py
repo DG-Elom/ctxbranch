@@ -615,10 +615,10 @@ def _select_clean_victims(
     clean_thrown: bool,
     older_than_days: int | None,
 ) -> list[str]:
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone
 
     victims: list[str] = []
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     for name, branch in state.branches.items():
         if clean_thrown and branch.status == BranchStatus.THROWN:
             victims.append(name)
