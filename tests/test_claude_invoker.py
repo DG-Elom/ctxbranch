@@ -12,6 +12,7 @@ from ctxbranch.core.claude_invoker import (
     ClaudeInvokerError,
     ClaudeNotFoundError,
     HeadlessResult,
+    SessionNotFoundError,
     build_fork_command,
     build_headless_command,
     fork_interactive,
@@ -159,6 +160,24 @@ class TestHeadlessCall:
         )
         mocker.patch("subprocess.run", return_value=completed)
         with pytest.raises(ClaudeInvokerError, match="exited with code 1"):
+            headless_call("abc", "x", None, None, 30)
+
+    def test_error_reported_on_stdout_is_not_lost(self, mocker):
+        # What claude 2.1 does for API errors : exit code 1, an empty stderr, the reason in the JSON.
+        envelope = {"subtype": "success", "is_error": True, "result": "Credit balance is too low"}
+        completed = subprocess.CompletedProcess(
+            args=["claude"], returncode=1, stdout=json.dumps(envelope), stderr=""
+        )
+        mocker.patch("subprocess.run", return_value=completed)
+        with pytest.raises(ClaudeInvokerError, match="Credit balance is too low"):
+            headless_call("abc", "x", None, None, 30)
+
+    def test_unknown_session_has_its_own_error(self, mocker):
+        completed = subprocess.CompletedProcess(
+            args=["claude"], returncode=1, stdout="", stderr="No conversation found with session ID"
+        )
+        mocker.patch("subprocess.run", return_value=completed)
+        with pytest.raises(SessionNotFoundError):
             headless_call("abc", "x", None, None, 30)
 
     def test_raises_on_timeout(self, mocker):

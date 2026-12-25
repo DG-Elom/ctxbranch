@@ -18,6 +18,7 @@ __all__ = [
     "ClaudeInvokerError",
     "ClaudeNotFoundError",
     "HeadlessResult",
+    "SessionNotFoundError",
     "build_fork_command",
     "build_headless_command",
     "fork_interactive",
@@ -32,6 +33,10 @@ class ClaudeInvokerError(RuntimeError):
 
 class ClaudeNotFoundError(ClaudeInvokerError):
     """Raised when the `claude` CLI is not on PATH."""
+
+
+class SessionNotFoundError(ClaudeInvokerError):
+    """Raised when Claude Code has no conversation for the given session id."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +123,7 @@ def headless_call(
     try:
         completed = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,  # otherwise claude waits for a piped prompt
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -131,9 +137,10 @@ def headless_call(
         raise ClaudeInvokerError(f"claude headless call timeout after {timeout}s") from exc
 
     if completed.returncode != 0:
-        raise ClaudeInvokerError(
-            f"claude exited with code {completed.returncode}: {completed.stderr.strip()}"
-        )
+        detail = completed.stderr.strip() or _reported_error(completed.stdout)
+        if "No conversation found" in detail:
+            raise SessionNotFoundError(detail)
+        raise ClaudeInvokerError(f"claude exited with code {completed.returncode}: {detail}")
 
     return _parse_headless_output(completed.stdout, want_json=json_schema is not None)
 
@@ -152,6 +159,14 @@ def version() -> str:
     if completed.returncode != 0:
         raise ClaudeInvokerError(f"claude --version failed: {completed.stderr}")
     return completed.stdout.strip()
+
+
+def _reported_error(stdout: str) -> str:
+    """API errors (quota, credit, overload…) are in the JSON envelope, with nothing on stderr."""
+    try:
+        return str(json.loads(stdout)["result"])
+    except (ValueError, KeyError, TypeError):
+        return stdout.strip()[:200]
 
 
 def _parse_headless_output(stdout: str, *, want_json: bool) -> HeadlessResult:

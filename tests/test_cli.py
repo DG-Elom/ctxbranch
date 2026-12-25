@@ -96,6 +96,16 @@ class TestForkCommand:
         assert result.exit_code != 0
         assert "no branches yet" in result.output.lower() or "main" in result.output.lower()
 
+    def test_fork_refuses_a_name_already_taken(self, project_root: Path):
+        sm = StateManager(project_root)
+        sm.load()
+        sm.add_branch("main", "sess-main", None, None, None)
+
+        fork = ["fork", "main", "digression", "hi"]
+        result = CliRunner().invoke(main, ["--project-root", str(project_root), *fork])
+        assert result.exit_code == 1
+        assert "'main' already exists" in result.output
+
     def test_fork_rejects_invalid_intent(self, project_root: Path):
         sm = StateManager(project_root)
         sm.load()
