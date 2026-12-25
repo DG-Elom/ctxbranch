@@ -18,7 +18,7 @@ Claude Code sessions are linear. When you want to :
 
 ## Status
 
-**v0.1.0 — initial alpha release.** 97 tests, ruff-clean. Treat as a technology preview ; the CLI surface may still move between minor versions.
+**v0.1.0 — initial alpha release.** Treat as a technology preview ; the CLI surface may still move between minor versions.
 
 See :
 - [`docs/2026-04-21-ctxbranch-design.md`](docs/2026-04-21-ctxbranch-design.md) — design
@@ -28,7 +28,8 @@ See :
 ## Install
 
 ```bash
-pipx install ctxbranch           # or: uv tool install ctxbranch
+# not on PyPI yet : install from the repository (or: uv tool install git+https://…)
+pipx install git+https://github.com/DG-Elom/ctxbranch
 ctxbranch install                # copy slash-commands to ~/.claude/commands/
 ctxbranch doctor                 # verify setup
 ```
@@ -54,7 +55,7 @@ From inside Claude Code :
 From the shell :
 
 ```bash
-ctxbranch init                    # bootstrap the project's tree
+ctxbranch init --session-id <uuid>   # once per project ; or type `! ctxbranch init` in Claude Code
 ctxbranch tree
 ctxbranch fork d-1 digression "check TTL"
 ctxbranch merge d-1
@@ -73,7 +74,7 @@ Key ideas :
 
 - Leans on Claude Code's existing `claude --resume <uuid> --fork-session` primitive (no new storage engine)
 - Intent-driven merge strategies : `digression`, `hypothesis`, `ab`, `checkpoint`
-- Structured summaries produced by headless Claude calls with JSON schemas
+- Structured summaries produced by headless Claude calls with JSON schemas ; `/merge` brings the summary into the session where you type it, `ctxbranch merge` prints it
 - Autonomous pause/resume via `at` scheduling for quota windows
 
 ## License
