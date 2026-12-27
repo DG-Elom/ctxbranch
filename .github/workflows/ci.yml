@@ -32,3 +32,12 @@ jobs:
 
       - name: Tests
         run: pytest --cov=ctxbranch --cov-report=term-missing
+
+      # The editable install above never builds the package that users get.
+      - name: Install as a user
+        run: |
+          python -m venv "$RUNNER_TEMP/user"
+          "$RUNNER_TEMP/user/bin/pip" install .
+          "$RUNNER_TEMP/user/bin/ctxbranch" --version
+          HOME="$RUNNER_TEMP" "$RUNNER_TEMP/user/bin/ctxbranch" install
+          test -f "$RUNNER_TEMP/.claude/commands/fork.md"
